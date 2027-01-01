@@ -28,6 +28,8 @@ import { Equation } from '@/components/Equation'
 import { Badge, Card, cx, Segmented, Switch } from '@/components/ui'
 import {
   generateProblemFromNL,
+  recommendMethods,
+  type RecommendMethodsResponse,
   parseEquation,
   uploadSensorCsv,
   type ParameterDetected,
@@ -47,10 +49,11 @@ interface Props {
   activeProblem: ProblemIR
   presets: ProblemIR[]
   onSelectPreset: (problem: ProblemIR) => void
-  onRunWorkflow: (problem: ProblemIR) => void
+  onRunWorkflow: (problem: ProblemIR, config?: { solvers: string[]; architecture: string; activation: string }) => void
+  onConfigChange?: (config: { solvers: string[]; architecture: string; activation: string }) => void
 }
 
-export function StudioView({ activeProblem, presets, onSelectPreset, onRunWorkflow }: Props) {
+export function StudioView({ activeProblem, presets, onSelectPreset, onRunWorkflow, onConfigChange }: Props) {
   const [nlPrompt, setNlPrompt] = useState('')
   const [nlLoading, setNlLoading] = useState(false)
   const [nlNotice, setNlNotice] = useState<string | null>(null)
@@ -137,6 +140,7 @@ export function StudioView({ activeProblem, presets, onSelectPreset, onRunWorkfl
         quickChips={quickChips}
         onSelectPreset={onSelectPreset}
         onRun={onRunWorkflow}
+        onConfigChange={onConfigChange}
       />
     </div>
   )
@@ -148,12 +152,14 @@ function StudioBody({
   quickChips,
   onSelectPreset,
   onRun,
+  onConfigChange,
 }: {
   problem: ProblemIR
   presets: ProblemIR[]
   quickChips: { id: string; label: string; color: string }[]
   onSelectPreset: (p: ProblemIR) => void
-  onRun: (prob: ProblemIR) => void
+  onRun: (prob: ProblemIR, config?: { solvers: string[]; architecture: string; activation: string }) => void
+  onConfigChange?: (config: { solvers: string[]; architecture: string; activation: string }) => void
 }) {
   const [latex, setLatex] = useState(problem.equation_latex)
   const [dom, setDom] = useState({
@@ -239,6 +245,76 @@ function StudioBody({
 
   // Unified Inverse Sensor Data & UQ State
   const [unifiedProbeCount, setUnifiedProbeCount] = useState<number>(80)
+  const [recommendations, setRecommendations] = useState<RecommendMethodsResponse | null>(null)
+  const [selectedSolvers, setSelectedSolvers] = useState<string[]>([])
+  const [selectedArch, setSelectedArch] = useState<string>('Fourier-PINN')
+  const [selectedActivation, setSelectedActivation] = useState<string>('tanh')
+
+  useEffect(() => {
+    if (onConfigChange && selectedSolvers.length > 0) {
+      onConfigChange({
+        solvers: selectedSolvers,
+        architecture: selectedArch,
+        activation: selectedActivation,
+      })
+    }
+  }, [selectedSolvers, selectedArch, selectedActivation, onConfigChange])
+
+  const eqStr = problem?.equation_latex || problem?.name || 'PDE'
+  useEffect(() => {
+    let active = true
+    const eqL = eqStr.toLowerCase()
+    const isOde = !eqL.includes('partial x') && !eqL.includes('u_x')
+    const instantFallback: RecommendMethodsResponse = {
+      dimension: isOde ? 'ODE' : eqL.includes('partial y') ? '2D PDE' : '1D PDE',
+      regime: isOde ? 'Nonlinear / Oscillatory ODE' : 'Hyperbolic / Parabolic PDE',
+      regime_tag: isOde ? 'ODE' : 'PDE',
+      numerical_solvers: isOde
+        ? [
+            { id: 'DOP853', name: 'Dormand-Prince (DOP853)', recommended: true, reason: '8th-order adaptive Runge-Kutta.' },
+            { id: 'RK45', name: 'Runge-Kutta 4(5) (RK45)', recommended: true, reason: 'Fast 5th-order adaptive baseline.' },
+            { id: 'Radau', name: 'Implicit Radau IIA', recommended: true, reason: 'L-stable implicit solver for stiff ODEs.' },
+          ]
+        : [
+            { id: 'Crank-Nicolson', name: 'Crank-Nicolson MOL', recommended: true, reason: 'Unconditionally stable 2nd-order implicit scheme.' },
+            { id: 'MOL_RK45', name: 'Method of Lines (RK45)', recommended: true, reason: 'Adaptive time integration with FDM.' },
+            { id: 'Pseudospectral', name: 'Pseudospectral FFT + RK4', recommended: false, reason: 'Spectral spatial accuracy.' },
+          ],
+      pinn_architectures: [
+        { id: 'Fourier-PINN', name: 'Multi-Scale Fourier Feature PINN', recommended: true, reason: 'Mitigates spectral bias.' },
+        { id: 'Causal-PINN', name: 'Causal Temporal PINN', recommended: true, reason: 'Enforces temporal causality.' },
+        { id: 'gPINN', name: 'Gradient-Enhanced PINN (gPINN)', recommended: false, reason: 'Sharper gradient resolution.' },
+        { id: 'SIREN-PINN', name: 'SIREN (Sinusoidal) PINN', recommended: false, reason: 'Periodic sin() activations.' },
+        { id: 'XPINN', name: 'Domain-Decomposed XPINN', recommended: false, reason: 'Subdomain decomposition.' },
+        { id: 'FNO', name: 'Fourier Neural Operator (FNO)', recommended: false, reason: 'Spectral operator learning.' },
+        { id: 'DeepONet', name: 'Physics-Informed DeepONet', recommended: false, reason: 'Branch-trunk operator network.' },
+      ],
+      activations: [
+        { id: 'tanh', name: 'Hyperbolic Tangent (tanh)', recommended: true, reason: 'Smooth 2nd/3rd-order autograd.' },
+        { id: 'sin', name: 'Sinusoidal (SIREN)', recommended: false, reason: 'High-frequency wave modes.' },
+        { id: 'gelu', name: 'GELU', recommended: false, reason: 'Smooth Gaussian-weighted activation.' },
+        { id: 'swish', name: 'Swish / SiLU', recommended: false, reason: 'Smooth self-gated activation.' },
+      ],
+      auto_constraints: { dimension: isOde ? 'ODE' : '1D PDE', regime: 'Auto', regime_tag: 'AUTO', invariant: 'l2_energy', boundary_type: 'dirichlet' },
+    }
+    setRecommendations(instantFallback)
+    setSelectedSolvers(instantFallback.numerical_solvers.filter((s) => s.recommended).map((s) => s.id))
+
+    recommendMethods(eqStr)
+      .then((res) => {
+        if (!active) return
+        setRecommendations(res)
+        setSelectedSolvers(res.numerical_solvers.filter((s) => s.recommended).map((s) => s.id))
+        const recArch = res.pinn_architectures.find((a) => a.recommended)
+        if (recArch) setSelectedArch(recArch.id)
+        const recAct = res.activations.find((a) => a.recommended)
+        if (recAct) setSelectedActivation(recAct.id)
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [eqStr])
   const [unifiedNoisePct, setUnifiedNoisePct] = useState<number>(1.5)
   const [unifiedEnsemble, setUnifiedEnsemble] = useState<boolean>(true)
   const [unifiedSensorFile, setUnifiedSensorFile] = useState<string | null>(null)
@@ -468,7 +544,11 @@ function StudioBody({
         ensemble_uq: unifiedEnsemble,
       },
     }
-    onRun(updatedProblem)
+    onRun(updatedProblem, {
+      solvers: selectedSolvers,
+      architecture: selectedArch,
+      activation: selectedActivation,
+    })
   }
 
   // Load preset cleanly from quick chips
@@ -899,6 +979,84 @@ function StudioBody({
             </div>
           </Card>
         )}
+
+        {/* AI Method, Architecture & Activation Studio */}
+        <Card
+          title="AI Solver, Architecture & Activation Studio"
+          right={
+            <Badge>
+              {recommendations ? `${recommendations.dimension} · ${recommendations.regime}` : 'Analyzing Equation...'}
+            </Badge>
+          }
+        >
+          {!recommendations ? (
+            <div className="flex items-center gap-2 text-xs text-slate-500 py-2">
+              <Loader2 size={14} className="animate-spin text-royal" />
+              <span>Analyzing equation structure &amp; recommending solvers...</span>
+            </div>
+          ) : (
+            <div className="space-y-4 text-xs">
+              <div>
+                <div className="font-semibold text-slate-700 mb-1.5">Numerical Reference Solvers (Multi-Select)</div>
+                <div className="flex flex-wrap gap-1.5">
+                  {recommendations.numerical_solvers.map((s) => {
+                    const checked = selectedSolvers.includes(s.id)
+                    return (
+                      <button
+                        key={s.id}
+                        type="button"
+                        title={s.reason}
+                        onClick={() =>
+                          setSelectedSolvers((prev) =>
+                            prev.includes(s.id) ? prev.filter((x) => x !== s.id) : [...prev, s.id]
+                          )
+                        }
+                        className={`rounded-lg border px-2.5 py-1.5 font-medium transition-all ${
+                          checked
+                            ? 'border-royal bg-violet-50 text-royal'
+                            : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                        }`}
+                      >
+                        {s.name} {s.recommended ? '★' : ''}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">PINN / Operator Architecture</label>
+                  <select
+                    value={selectedArch}
+                    onChange={(e) => setSelectedArch(e.target.value)}
+                    className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-800"
+                  >
+                    {recommendations.pinn_architectures.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.name} {a.recommended ? '(AI Recommended)' : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Activation Function</label>
+                  <select
+                    value={selectedActivation}
+                    onChange={(e) => setSelectedActivation(e.target.value)}
+                    className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-800"
+                  >
+                    {recommendations.activations.map((act) => (
+                      <option key={act.id} value={act.id}>
+                        {act.name} {act.recommended ? '(AI Recommended)' : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            </div>
+          )}
+        </Card>
 
         {/* Action Button */}
         <div className="flex justify-end pt-1">

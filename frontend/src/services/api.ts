@@ -592,6 +592,7 @@ export interface RecompileReportParams {
   authors?: string
   affiliation?: string
   journal?: string
+  journal_format?: string
   custom_notes?: string
   typst_override?: string
   abstract?: string
@@ -628,3 +629,42 @@ export async function recompileReport(
   return resp.json()
 }
 
+
+
+export interface MethodOption {
+  id: string
+  name: string
+  recommended: boolean
+  reason: string
+}
+
+export interface RecommendMethodsResponse {
+  dimension: string
+  regime: string
+  regime_tag: string
+  numerical_solvers: MethodOption[]
+  pinn_architectures: MethodOption[]
+  activations: MethodOption[]
+  auto_constraints: {
+    dimension: string
+    regime: string
+    regime_tag: string
+    invariant: string
+    boundary_type: string
+  }
+}
+
+export async function recommendMethods(
+  equation: string,
+  dimension = 'auto'
+): Promise<RecommendMethodsResponse> {
+  const resp = await fetch(`${API_BASE}/equation/recommend`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ equation, dimension }),
+  })
+  if (!resp.ok) {
+    throw new Error(`Failed to recommend methods: ${resp.status} ${resp.statusText}`)
+  }
+  return resp.json()
+}

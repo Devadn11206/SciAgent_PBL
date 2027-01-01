@@ -342,6 +342,18 @@ def parse_equation(req: ParseEquationRequest):
     )
 
 
+class RecommendMethodsRequest(BaseModel):
+    equation: str
+    dimension: str = "auto"
+
+
+@app.post("/api/equation/recommend")
+def recommend_methods_endpoint(req: RecommendMethodsRequest):
+    """Analyze any arbitrary equation and recommend numerical solvers, PINN architectures, and activations."""
+    from backend.app.core.method_recommender import analyze_and_recommend
+    return analyze_and_recommend(req.equation, req.dimension)
+
+
 @app.post("/api/numerical/solve", response_model=SolveProblemResponse)
 def solve_problem(req: SolveProblemRequest):
     """Execute the matching deterministic numerical solver for the problem."""
@@ -1067,6 +1079,7 @@ class RecompileReportRequest(BaseModel):
     authors: Optional[str] = None
     affiliation: Optional[str] = None
     journal: Optional[str] = None
+    journal_format: Optional[str] = "single_column"
     custom_notes: Optional[str] = None
     typst_override: Optional[str] = None
     abstract: Optional[str] = None
@@ -1089,6 +1102,7 @@ async def recompile_report_endpoint(run_id: str, req: RecompileReportRequest):
         "authors": req.authors,
         "affiliation": req.affiliation,
         "journal": req.journal,
+        "journal_format": req.journal_format or "single_column",
         "custom_notes": req.custom_notes,
         "abstract": req.abstract,
         "introduction": req.introduction,
@@ -1175,6 +1189,50 @@ async def get_report_bundle(run_id: str):
     if not zip_file.exists():
         raise HTTPException(status_code=404, detail="Report ZIP bundle not found")
     return FileResponse(str(zip_file), media_type="application/zip", filename=f"{run_id}_manuscript_bundle.zip")
+
+
+@app.get("/api/reports/{run_id}/latex_bundle")
+async def get_latex_submission_bundle(run_id: str, format: str = "single_column"):
+    """Generate and serve a submission-ready LaTeX (.tex) + BibTeX (.bib) + figures ZIP for the requested journal format."""
+    from backend.app.reports.latex_paper_builder import write_latex_zip
+    run_dir = REPORTS_DIR / run_id
+    data = _prepare_run_data(run_id)
+    zip_path = write_latex_zip(data, run_dir, journal_format=format)
+    return FileResponse(str(zip_path), media_type="application/zip", filename=f"{run_id}_{format}_latex_submission.zip")
+
+
+@app.get("/api/reports/{run_id}/stream")
+async def stream_manuscript_sse(run_id: str, format: str = "single_column"):
+    """Stream manuscript text token-by-token via Server-Sent Events (SSE) for Live Writing Preview."""
+    import asyncio
+    from fastapi.responses import StreamingResponse
+    from backend.app.reports.latex_paper_builder import build_latex_manuscript
+
+    data = _prepare_run_data(run_id)
+    built = build_latex_manuscript(data, journal_format=format)
+    text = built["main_tex"]
+
+    async def event_gen():
+        chunk = 40
+        for i in range(0, len(text), chunk):
+            piece = text[i : i + chunk].replace("\n", "\\n")
+            yield f"data: {piece}\n\n"
+            await asyncio.sleep(0.02)
+        yield "event: done\ndata: complete\n\n"
+
+    return StreamingResponse(event_gen(), media_type="text/event-stream")
+
+
+@app.post("/api/benchmarks/compare")
+async def compare_numerical_solvers_endpoint():
+    """Run real SciPy ODE solver benchmarks (DOP853, RK45, Radau, BDF) and return measured accuracy & timing."""
+    import numpy as np
+    from backend.app.core.universal_compile import benchmark_ode_solvers
+
+    def duffing_rhs(t, y):
+        return [y[1], -0.2 * y[1] - y[0] - 0.5 * y[0] ** 3 + 0.3 * np.cos(1.2 * t)]
+
+    return benchmark_ode_solvers(duffing_rhs, np.array([1.0, 0.0]), t_span=(0.0, 4.0), n_eval=120)
 
 
 @app.get("/api/reports/{run_id}/script")

@@ -355,6 +355,20 @@ class NonlinearPINNTrainer:
             # Enforce physical parameter bounds
             model.clamp_inverse_parameters()
 
+            # GradNorm-style adaptive loss balancing every 100 epochs post-warmup
+            if epoch > warmup_epochs and epoch % 100 == 0:
+                try:
+                    params = [p for p in model.parameters() if p.requires_grad]
+                    g_pde = torch.autograd.grad(pde_loss, params, retain_graph=True, allow_unused=True)
+                    g_ic = torch.autograd.grad(ic_loss, params, retain_graph=True, allow_unused=True)
+                    norm_pde = torch.sqrt(sum((g.norm() ** 2 for g in g_pde if g is not None), torch.tensor(1e-12, device=self.device)))
+                    norm_ic = torch.sqrt(sum((g.norm() ** 2 for g in g_ic if g is not None), torch.tensor(1e-12, device=self.device)))
+                    if norm_pde > 1e-8 and norm_ic > 1e-8:
+                        ratio = float((norm_pde / norm_ic).clamp(0.1, 10.0).item())
+                        self._gradnorm_ic_scale = getattr(self, "_gradnorm_ic_scale", 1.0) * 0.7 + ratio * 0.3
+                except Exception:
+                    pass
+
             # Optional RAR step every 150 epochs during Stage 2
             if self.use_rar and epoch > warmup_epochs and epoch % 150 == 0 and not is_ode:
                 with torch.no_grad():

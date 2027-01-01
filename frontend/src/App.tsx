@@ -31,6 +31,17 @@ export default function App() {
   const [activeProblem, setActiveProblem] = useState<ProblemIR | null>(null)
   const [ollamaStatus, setOllamaStatus] = useState<OllamaStatusResponse>({ online: false, model: 'checking…', supported_models: [] })
 
+  // User-selected solver / architecture / activation config from Studio
+  const [selectedConfig, setSelectedConfig] = useState<{
+    solvers: string[]
+    architecture: string
+    activation: string
+  }>({
+    solvers: ['Crank-Nicolson', 'MOL_RK45'],
+    architecture: 'Fourier-PINN',
+    activation: 'tanh',
+  })
+
   // Real Multi-Agent Orchestrator Execution State
   const [activeRunId, setActiveRunId] = useState<string | null>(null)
   const [isRunning, setIsRunning] = useState<boolean>(false)
@@ -82,9 +93,11 @@ export default function App() {
   }
 
   // 3. Dispatch Live LangGraph Workflow
-  const handleStartWorkflow = useCallback((problemToRun?: ProblemIR) => {
+  const handleStartWorkflow = useCallback((problemToRun?: ProblemIR, configOverride?: { solvers: string[]; architecture: string; activation: string }) => {
     const targetProblem = problemToRun || activeProblem
     if (!targetProblem) return
+    const activeCfg = configOverride || selectedConfig
+    if (configOverride) setSelectedConfig(configOverride)
 
     const runId = `run_${targetProblem.id}_${Date.now()}`
     setActiveRunId(runId)
@@ -93,6 +106,7 @@ export default function App() {
     setLiveLogs([
       { level: 'INFO', text: `Initiating autonomous LangGraph multi-agent loop for ${targetProblem.name}...` },
       { level: 'SYMPY', text: `Dispatched canonical equation: ${targetProblem.equation_latex}` },
+      { level: 'INFO', text: `Selected solvers: ${activeCfg.solvers.join(', ')} | Architecture: ${activeCfg.architecture} | Activation: ${activeCfg.activation}` },
     ])
     setLiveLosses([])
     setMcpTraces([])
@@ -304,6 +318,7 @@ export default function App() {
             presets={presets}
             onSelectPreset={handleSelectPreset}
             onRunWorkflow={handleStartWorkflow}
+            onConfigChange={setSelectedConfig}
           />
         )}
         {view === 'orchestrator' && (
@@ -328,6 +343,7 @@ export default function App() {
             activeProblem={activeProblem}
             agentResult={agentResult}
             activeRunId={activeRunId}
+            selectedConfig={selectedConfig}
           />
         )}
         {view === 'report' && (
@@ -336,6 +352,7 @@ export default function App() {
             activeRunId={activeRunId}
             agentResult={agentResult}
             actions={actions}
+            selectedConfig={selectedConfig}
           />
         )}
       </main>
