@@ -45,8 +45,10 @@ SciAgent operates as a 5-node autonomous multi-agent pipeline:
 5. **Research Report Agent:** Synthesizes publication-ready academic manuscripts with rigorous scientific analysis.
 
 ### 5. Reproducibility & Publication Artifacts
-- **One-Click Standalone PyTorch Export:** Exports self-contained, executable `.py` scripts containing model architectures, autograd compiler, and training loops for 1-command reproduction anywhere (`python sciagent_<id>.py`).
-- **Academic PDF Manuscripts:** Compiles 6-section academic papers via Typst, embedding publication plots, relative error convergence curves, parameter discovery tables, and conservation drift metrics.
+- **6-Format Journal & Conference Style Converter:** Convert any experiment into submission-ready **Single-Column Preprint**, **IEEE Transactions (2-Col)**, **NeurIPS**, **ACM Computing (2-Col)**, **Elsevier**, or **Springer LNCS** layouts—complete with **Live Writing Preview**, venue page/citation budgets, **10+ 300-DPI figures** (including auto-generated Model Architecture Diagram), **5+ structured tables**, and **45 verified Crossref DOI references**.
+- **One-Click LaTeX (`.tex` + `.bib`) & Standalone PyTorch Export:** Download submission-ready LaTeX + BibTeX ZIP bundles per venue, or self-contained executable `.py` scripts (`python sciagent_<id>.py`).
+- **Universal Equation Recommender & XAI Dashboard:** Automatically detects ODE vs. 1D/2D/3D PDE regimes for *any* custom LaTeX/SymPy equation, recommends compatible numerical solvers (`DOP853`, `RK45`, `Radau`, `SSFM`, `Crank-Nicolson`, `Pseudospectral`), PINN/Operator architectures (`Fourier-PINN`, `Causal-PINN`, `gPINN`, `SIREN`, `XPINN`, `FNO`, `DeepONet`), and activations (`tanh`, `sin`, `gelu`, `swish`), paired with **12 interactive Plotly charts**, **6 tables**, and **Explainable AI (XAI)** attribution.
+- **GradNorm Adaptive Loss Balancing:** Dynamically balances PDE residual and IC/BC gradient norms during training alongside Strong-Wolfe L-BFGS polish.
 - **Session Snapshots:** Export and load full experiment state snapshots (`.sciagent` bundle).
 
 ---
